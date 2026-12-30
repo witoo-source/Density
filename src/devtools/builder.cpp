@@ -351,13 +351,13 @@ BuildResult build_objc_local(const Toolchain& tc, const ProjectInfo& info, const
   const fs::path stub_sec = obj_dir / L"Security.tbd";
   const fs::path stub_ui = obj_dir / L"UIKit.tbd";
   write_stub(stub_sys, "/usr/lib/libSystem.B.dylib",
-             "dyld_stub_binder, ___stack_chk_fail, ___stack_chk_guard", "");
+             "dyld_stub_binder, ___stack_chk_fail, ___stack_chk_guard, __NSConcreteStackBlock, "
+             "__Block_object_assign, __Block_object_dispose", "");
   write_stub(stub_objc, "/usr/lib/libobjc.A.dylib",
              "_objc_msgSend, _objc_alloc, _objc_alloc_init, _objc_retain, _objc_release, _objc_storeStrong, "
              "_objc_getProperty, _objc_setProperty_atomic, _objc_setProperty_nonatomic, "
              "_objc_retainAutoreleasedReturnValue, _objc_autoreleaseReturnValue, _objc_claimAutoreleasedReturnValue, "
-             "__objc_empty_cache, _objc_autoreleasePoolPush, _objc_autoreleasePoolPop, __NSConcreteStackBlock, "
-             "__Block_object_assign, __Block_object_dispose", "NSObject");
+             "__objc_empty_cache, _objc_autoreleasePoolPush, _objc_autoreleasePoolPop", "NSObject");
   write_stub(stub_cf, fw + "/CoreFoundation.framework/CoreFoundation", "___CFConstantStringClassReference", "NSDictionary");
   write_stub(stub_fnd, fw + "/Foundation.framework/Foundation", "_NSLog", "NSString, NSUserDefaults, NSArray, NSNumber");
   write_stub(stub_sec, fw + "/Security.framework/Security",

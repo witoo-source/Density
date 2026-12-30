@@ -26,8 +26,8 @@ exports:
 
 $frameworks = '/System/Library/Frameworks'
 $private = '/System/Library/PrivateFrameworks'
-Write-Stub System /usr/lib/libSystem.B.dylib 'dyld_stub_binder, ___stack_chk_fail, ___stack_chk_guard, _dispatch_semaphore_create, _dispatch_semaphore_signal, _dispatch_semaphore_wait, _dispatch_time, _usleep, _strcmp, _strchr, __Unwind_Resume'
-Write-Stub objc /usr/lib/libobjc.A.dylib '_objc_msgSend, _objc_getClass, _objc_opt_new, _objc_retain, _objc_release, _objc_storeStrong, _objc_retainAutoreleasedReturnValue, _objc_autoreleaseReturnValue, _objc_claimAutoreleasedReturnValue, _objc_unsafeClaimAutoreleasedReturnValue, _objc_autoreleasePoolPush, _objc_autoreleasePoolPop, __NSConcreteStackBlock, __Block_object_assign, __Block_object_dispose, ___objc_personality_v0' 'NSObject'
+Write-Stub System /usr/lib/libSystem.B.dylib 'dyld_stub_binder, ___stack_chk_fail, ___stack_chk_guard, _dispatch_semaphore_create, _dispatch_semaphore_signal, _dispatch_semaphore_wait, _dispatch_time, _usleep, _strcmp, _strchr, __Unwind_Resume, __NSConcreteStackBlock, __Block_object_assign, __Block_object_dispose'
+Write-Stub objc /usr/lib/libobjc.A.dylib '_objc_msgSend, _objc_getClass, _objc_opt_new, _objc_retain, _objc_release, _objc_storeStrong, _objc_retainAutoreleasedReturnValue, _objc_autoreleaseReturnValue, _objc_claimAutoreleasedReturnValue, _objc_unsafeClaimAutoreleasedReturnValue, _objc_autoreleasePoolPush, _objc_autoreleasePoolPop, ___objc_personality_v0' 'NSObject'
 Write-Stub CoreFoundation "$frameworks/CoreFoundation.framework/CoreFoundation" '___CFConstantStringClassReference' 'NSArray, NSMutableArray, NSDictionary, NSMutableDictionary, NSURL'
 Write-Stub Foundation "$frameworks/Foundation.framework/Foundation" '_NSLog' 'NSString, NSNumber, NSFileManager, NSError'
 Write-Stub CoreServices "$frameworks/CoreServices.framework/CoreServices" '' 'LSApplicationWorkspace, LSApplicationProxy'
