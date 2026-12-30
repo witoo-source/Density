@@ -5,8 +5,10 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 #include "devtools/json.h"
@@ -169,6 +171,54 @@ void write_default_info_plist(const fs::path& dst, const ProjectInfo& info) {
   if (out) out.write(xml.data(), static_cast<std::streamsize>(xml.size()));
 }
 
+std::vector<std::string> collect_imported_frameworks(const std::vector<fs::path>& sources,
+                                                     const fs::path& ios_sdk) {
+  std::set<std::string> found{"Foundation", "UIKit"};
+  const fs::path fw_root = ios_sdk / L"System" / L"Library" / L"Frameworks";
+  std::error_code ec;
+  for (const auto& src : sources) {
+    const std::string text = read_text(src);
+    std::istringstream iss(text);
+    std::string line;
+    while (std::getline(iss, line)) {
+      std::string t = trim(line);
+      if (!t.starts_with("import ") && !t.starts_with("@testable import ")) continue;
+      if (t.starts_with("@testable ")) t = trim(t.substr(10));
+      t = trim(t.substr(7));
+      size_t end = 0;
+      while (end < t.size() && (std::isalnum(static_cast<unsigned char>(t[end])) || t[end] == '_')) ++end;
+      const std::string mod = t.substr(0, end);
+      if (mod.empty()) continue;
+      if (fs::is_directory(fw_root / (to_wide(mod) + L".framework"), ec)) {
+        found.insert(mod);
+      }
+    }
+  }
+  return {found.begin(), found.end()};
+}
+
+bool write_ios_compat_c(const fs::path& path) {
+  static constexpr const char kCompat[] =
+      "#include <stdint.h>\n"
+      "typedef struct {\n"
+      "  uint32_t platform;\n"
+      "  uint32_t version;\n"
+      "} dyld_build_version_t;\n"
+      "extern int _availability_version_check(uint32_t count, const dyld_build_version_t versions[]) __attribute__((weak_import));\n"
+      "int32_t __isPlatformVersionAtLeast(uint32_t platform, uint32_t major, uint32_t minor, uint32_t subminor) {\n"
+      "  uint32_t packed = ((major & 0xffffu) << 16) | ((minor & 0xffu) << 8) | (subminor & 0xffu);\n"
+      "  if (_availability_version_check) {\n"
+      "    dyld_build_version_t v = {platform, packed};\n"
+      "    return _availability_version_check(1, &v) ? 1 : 0;\n"
+      "  }\n"
+      "  return major <= 27;\n"
+      "}\n";
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  if (!out) return false;
+  out.write(kCompat, static_cast<std::streamsize>(sizeof(kCompat) - 1));
+  return out.good();
+}
+
 BuildResult build_swift_local(const Toolchain& tc, const ProjectInfo& info, const BuildOptions& opt) {
   BuildResult res;
   res.kind = ProjectKind::kSwift;
@@ -182,13 +232,23 @@ BuildResult build_swift_local(const Toolchain& tc, const ProjectInfo& info, cons
   fs::create_directories(app_dir, ec);
 
   const std::wstring target = L"arm64-apple-ios" + to_wide(info.min_ios);
+  const std::wstring res_arg = tc.swift_res.empty() ? L"" : (L" -resource-dir " + quoted(tc.swift_res));
+  const bool use_lld = !tc.clang.empty() && !tc.lld.empty();
+  const fs::path swift_obj = obj_dir / (to_wide(info.name) + L".o");
+  const fs::path exe_out = app_dir / to_wide(info.name);
+
   std::wstring cmd = quoted(tc.swiftc) +
                      L" -target " + target +
                      L" -sdk " + quoted(tc.ios_sdk) +
+                     res_arg +
                      L" -module-name " + to_wide(info.name) +
                      L" -parse-as-library" +
-                     (opt.release ? L" -O" : L" -Onone -g") +
-                     L" -emit-executable -o " + quoted(app_dir / to_wide(info.name));
+                     (opt.release ? L" -O" : L" -Onone -g");
+  if (use_lld) {
+    cmd += L" -whole-module-optimization -c -o " + quoted(swift_obj);
+  } else {
+    cmd += L" -emit-executable -o " + quoted(exe_out);
+  }
   for (const auto& s : info.sources) cmd += L" " + quoted(s);
 
   DWORD code = 1;
@@ -202,6 +262,58 @@ BuildResult build_swift_local(const Toolchain& tc, const ProjectInfo& info, cons
     res.error = "swiftc failed (exit " + std::to_string(code) + ")";
     return res;
   }
+
+  if (use_lld) {
+    const fs::path compat_c = obj_dir / L"compat.c";
+    const fs::path compat_o = obj_dir / L"compat.o";
+    if (!write_ios_compat_c(compat_c)) {
+      res.error = "failed to write iOS compat shim";
+      return res;
+    }
+    const std::wstring c_cmd = quoted(tc.clang) +
+                               L" -no-canonical-prefixes --target=" + target +
+                               L" -O2 -c " + quoted(compat_c) +
+                               L" -o " + quoted(compat_o);
+    DWORD ccode = 1;
+    std::string cout;
+    if (!run_capture(tc.clang, c_cmd, info.root, &ccode, &cout) || ccode != 0) {
+      res.log += cout;
+      res.error = "clang failed compiling iOS compat shim";
+      return res;
+    }
+    res.log += cout;
+
+    std::wstring link = quoted(tc.lld) + L" -flavor darwin -arch arm64 -platform_version ios " +
+                        to_wide(info.min_ios) + L" " + to_wide(info.min_ios) +
+                        L" -syslibroot " + quoted(tc.ios_sdk) +
+                        L" -L " + quoted(tc.ios_sdk / L"usr" / L"lib" / L"swift") +
+                        L" -L " + quoted(tc.ios_sdk / L"usr" / L"lib") +
+                        L" -F " + quoted(tc.ios_sdk / L"System" / L"Library" / L"Frameworks") +
+                        L" -rpath /usr/lib/swift -headerpad 0x200 -o " + quoted(exe_out) +
+                        L" " + quoted(swift_obj) + L" " + quoted(compat_o);
+
+    for (const char* lib : {"System", "objc", "swiftCore", "swift_Concurrency", "swift_StringProcessing",
+                            "swiftDarwin", "swiftDispatch", "swiftFoundation", "swiftObjectiveC", "swiftos"}) {
+      const fs::path p1 = tc.ios_sdk / L"usr" / L"lib" / L"swift" / (L"lib" + to_wide(lib) + L".tbd");
+      const fs::path p2 = tc.ios_sdk / L"usr" / L"lib" / (L"lib" + to_wide(lib) + L".tbd");
+      if (fs::exists(p1, ec) || fs::exists(p2, ec)) {
+        link += L" -l" + to_wide(lib);
+      }
+    }
+    for (const auto& fw : collect_imported_frameworks(info.sources, tc.ios_sdk)) {
+      link += L" -framework " + to_wide(fw);
+    }
+
+    DWORD lcode = 1;
+    std::string lout;
+    if (!run_capture(tc.lld, link, info.root, &lcode, &lout) || lcode != 0) {
+      res.log += lout;
+      res.error = "ld.lld failed (exit " + std::to_string(lcode) + ")";
+      return res;
+    }
+    res.log += lout;
+  }
+
   const fs::path plist_dst = app_dir / L"Info.plist";
   if (!info.info_plist.empty() && fs::exists(info.info_plist, ec)) {
     fs::copy_file(info.info_plist, plist_dst, fs::copy_options::overwrite_existing, ec);
@@ -332,6 +444,15 @@ Toolchain detect_toolchain(const Places& places, const BuildOptions& opt) {
     tc.ios_sdk = find_first_existing(cands);
   }
 
+  {
+    const std::string env_res = env_utf8(L"DENSITY_SWIFT_RESOURCE_DIR");
+    const std::string local_app = env_utf8(L"LOCALAPPDATA");
+    std::vector<fs::path> cands;
+    if (!env_res.empty()) cands.emplace_back(to_wide(env_res));
+    if (!local_app.empty()) cands.emplace_back(fs::path(to_wide(local_app)) / L"Density\\swift-res");
+    tc.swift_res = find_first_existing(cands);
+  }
+
   const fs::path llvm_bin = find_llvm_mingw_bin(places, opt.clang_dir);
   if (!llvm_bin.empty()) {
     tc.clang = llvm_bin / L"clang.exe";
@@ -456,6 +577,7 @@ std::string status_json(const Places& places, const Toolchain& tc, bool ios_runn
          ",\"root\":" + json::quote(to_utf8(places.root.wstring())) +
          ",\"swiftc\":" + json::quote(to_utf8(tc.swiftc.wstring())) +
          ",\"ios_sdk\":" + json::quote(to_utf8(tc.ios_sdk.wstring())) +
+         ",\"swift_res\":" + json::quote(to_utf8(tc.swift_res.wstring())) +
          ",\"clang\":" + json::quote(to_utf8(tc.clang.wstring())) +
          ",\"lld\":" + json::quote(to_utf8(tc.lld.wstring())) +
          ",\"lldb\":" + json::quote(to_utf8(tc.lldb.wstring())) +
@@ -472,6 +594,7 @@ std::string status_text(const Places& places, const Toolchain& tc, bool ios_runn
   out += "  iOS running: " + std::string(ios_running ? "yes" : "no") + "\n";
   out += line("swiftc", tc.swiftc, "winget install --id Swift.Toolchain -e or DENSITY_SWIFTC");
   out += line("iPhoneOS.sdk", tc.ios_sdk, "DENSITY_IOS_SDK or --sdk");
+  out += line("swift-res", tc.swift_res, "DENSITY_SWIFT_RESOURCE_DIR or %LOCALAPPDATA%\\Density\\swift-res");
   out += line("clang", tc.clang, "bundled in _deps/llvm-mingw or DENSITY_CLANG");
   out += line("ld.lld", tc.lld, "bundled in _deps/llvm-mingw or DENSITY_CLANG");
   out += line("lldb", tc.lldb, "LLVM LLDB for `density dev debug`");

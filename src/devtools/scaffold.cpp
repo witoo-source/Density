@@ -177,7 +177,12 @@ std::string swiftui_content_view(const Options& o) {
   return "import SwiftUI\n"
          "\n"
          "struct ContentView: View {\n"
-         "    @State private var count = 0\n"
+         "    // Use State<T> directly instead of @State/#Preview macros so Windows cross-builds work without Apple macro plugins.\n"
+         "    private var _count = State<Int>(initialValue: 0)\n"
+         "    private var count: Int {\n"
+         "        get { _count.wrappedValue }\n"
+         "        nonmutating set { _count.wrappedValue = newValue }\n"
+         "    }\n"
          "\n"
          "    var body: some View {\n"
          "        NavigationStack {\n"
@@ -202,10 +207,6 @@ std::string swiftui_content_view(const Options& o) {
          "            .navigationTitle(\"" + o.name + "\")\n"
          "        }\n"
          "    }\n"
-         "}\n"
-         "\n"
-         "#Preview {\n"
-         "    ContentView()\n"
          "}\n";
 }
 
@@ -348,12 +349,10 @@ std::string readme(const Options& o) {
          "\n"
          "## Density commands\n"
          "\n"
-         "Build your `arm64 iPhoneOS` `.app` or `.ipa` (e.g. via macOS/CI or xtool), then:\n"
-         "\n"
          "```powershell\n"
+         "density dev build\n"
+         "density dev run --watch\n"
          "density dev install build\\" + o.name + ".app --launch\n"
-         "density dev run build\\" + o.name + ".app --watch\n"
-         "density dev preview build\\" + o.name + ".app\n"
          "density dev debug " + o.bundle_id + " --launch\n"
          "```\n";
 }

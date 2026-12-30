@@ -30,6 +30,7 @@ struct ProjectInfo {
 struct Toolchain {
   std::filesystem::path swiftc;
   std::filesystem::path ios_sdk;
+  std::filesystem::path swift_res;
   std::filesystem::path clang;
   std::filesystem::path lld;
   std::filesystem::path lldb;
