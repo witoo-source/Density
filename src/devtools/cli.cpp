@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "devtools/builder.h"
 #include "devtools/json.h"
 #include "devtools/port_forward.h"
 #include "devtools/preview_server.h"
@@ -33,11 +34,15 @@ constexpr char kDevUsage[] =
     "\n"
     "usage: density [--system NAME | --root DIRECTORY] dev COMMAND...\n"
     "\n"
+    "  status [--json]                               show toolchain & iOS instance status\n"
     "  new NAME [DIR] [--bundle-id ID]               create a Swift iOS app project structure\n"
     "                 [--template swiftui|uikit] [--ios VER] [--force] [--json]\n"
+    "  build [PATH] [--out DIR] [--sdk PATH]         build Swift/Obj-C project to arm64 iPhoneOS .app\n"
+    "               [--swiftc PATH] [--clang DIR] [--release] [--json]\n"
     "  install APP [--launch] [--json]               install .ipa, .app, or .xcarchive (ad-hoc signed)\n"
-    "  run PATH [--watch] [--build-cmd CMD]          build (optional), install, and launch; --watch reloads on save\n"
-    "           [--bundle-id ID] [--args ...] [--env K=V] [--json]\n"
+    "  run [PATH] [--watch] [--no-preview]           auto-build, install, and launch; --watch opens Live\n"
+    "             [--port 7070] [--no-open]          Preview Studio and reloads automatically on save\n"
+    "             [--build-cmd CMD] [--sdk PATH] [--bundle-id ID] [--env K=V] [--json]\n"
     "  launch BUNDLE_ID [--wait-debugger]            launch an installed app via density-devagent\n"
     "                   [--terminate] [--args ...] [--env K=V] [--json]\n"
     "  terminate BUNDLE_ID [--json]                  terminate an app\n"
@@ -399,32 +404,113 @@ int cmd_simple_agent(const Places& places, const std::string& op, const std::vec
   return 0;
 }
 
-int cmd_run(const Places& places, const std::vector<std::wstring>& args) {
-  if (args.empty()) return err_line("run requires an app or project path", 2);
-  const fs::path target = args[0];
-  const bool watch = has_flag(args, L"--watch");
+int cmd_status(const Places& places, const std::vector<std::wstring>& args) {
   const bool want_json = has_flag(args, L"--json");
+  const bool running = !places.root.empty() && Session(places.root, 500).runs();
+  const builder::Toolchain tc = builder::detect_toolchain(places);
+  out_line(want_json ? builder::status_json(places, tc, running) : builder::status_text(places, tc, running));
+  return 0;
+}
+
+int cmd_build(const Places& places, const std::vector<std::wstring>& args) {
+  builder::BuildOptions opt;
+  const bool want_json = has_flag(args, L"--json");
+  opt.release = has_flag(args, L"--release");
+  for (size_t i = 0; i < args.size(); ++i) {
+    if (args[i] == L"--out" && i + 1 < args.size()) opt.out_dir = args[++i];
+    else if (args[i] == L"--sdk" && i + 1 < args.size()) opt.sdk = args[++i];
+    else if (args[i] == L"--swiftc" && i + 1 < args.size()) opt.swiftc = args[++i];
+    else if (args[i] == L"--clang" && i + 1 < args.size()) opt.clang_dir = args[++i];
+    else if (args[i] == L"--remote" && i + 1 < args.size()) opt.remote_mac = to_utf8(args[++i]);
+    else if (args[i] == L"--bundle-id" && i + 1 < args.size()) opt.bundle_id = to_utf8(args[++i]);
+    else if (args[i] == L"--json" || args[i] == L"--release") continue;
+    else if (args[i][0] != L'-' && opt.path == L".") opt.path = args[i];
+  }
+  const builder::BuildResult res = builder::build_project(places, opt);
+  if (!res.ok) {
+    if (want_json) {
+      out_line("{\"ok\":false,\"error\":" + json::quote(res.error) +
+               ",\"log\":" + json::quote(res.log) + "}");
+    } else if (!res.log.empty()) {
+      out_line(res.log);
+    }
+    return err_line(res.error);
+  }
+  if (want_json) {
+    out_line("{\"ok\":true,\"name\":" + json::quote(res.name) +
+             ",\"bundle_id\":" + json::quote(res.bundle_id) +
+             ",\"artifact\":" + json::quote(to_utf8(res.artifact.wstring())) + "}");
+  } else {
+    out_line("built " + to_utf8(res.artifact.wstring()));
+  }
+  return 0;
+}
+
+int cmd_run(const Places& places, const std::vector<std::wstring>& args) {
+  const bool watch = has_flag(args, L"--watch");
+  const bool no_preview = has_flag(args, L"--no-preview");
+  const bool no_open = has_flag(args, L"--no-open");
+  const bool want_json = has_flag(args, L"--json");
+  fs::path target = L".";
+  bool target_set = false;
   std::wstring build_cmd;
   std::string bundle_id;
+  uint16_t preview_port = 7070;
+  builder::BuildOptions bopt;
   std::vector<std::string> launch_args, env_vars;
-  for (size_t i = 1; i < args.size(); ++i) {
+  for (size_t i = 0; i < args.size(); ++i) {
     if (args[i] == L"--build-cmd" && i + 1 < args.size()) build_cmd = args[++i];
     else if (args[i] == L"--bundle-id" && i + 1 < args.size()) bundle_id = to_utf8(args[++i]);
+    else if (args[i] == L"--sdk" && i + 1 < args.size()) bopt.sdk = args[++i];
+    else if (args[i] == L"--swiftc" && i + 1 < args.size()) bopt.swiftc = args[++i];
+    else if (args[i] == L"--clang" && i + 1 < args.size()) bopt.clang_dir = args[++i];
+    else if (args[i] == L"--remote" && i + 1 < args.size()) bopt.remote_mac = to_utf8(args[++i]);
+    else if (args[i] == L"--port" && i + 1 < args.size()) preview_port = static_cast<uint16_t>(_wtoi(args[++i].c_str()));
     else if (args[i] == L"--env" && i + 1 < args.size()) env_vars.push_back(to_utf8(args[++i]));
+    else if (args[i] == L"--watch" || args[i] == L"--no-preview" || args[i] == L"--no-open" || args[i] == L"--json") continue;
+    else if (args[i][0] != L'-' && !target_set) { target = args[i]; target_set = true; }
   }
+  bopt.path = target;
+  bopt.bundle_id = bundle_id;
 
-  const auto cycle = [&]() -> bool {
+  std::mutex state_mu;
+  uint64_t reloads = 0;
+  std::string last_error;
+  std::string active_bundle = bundle_id;
+
+  const auto cycle = [&](std::string* status_msg) -> bool {
     std::string error;
+    fs::path artifact = target;
+    std::string detected_bid = bundle_id;
+
     if (!build_cmd.empty()) {
       out_line("building: " + to_utf8(build_cmd));
       if (!run_shell_command(build_cmd, &error)) {
+        std::lock_guard lock(state_mu);
+        last_error = error;
+        if (status_msg) *status_msg = error;
         err_line(error);
         return false;
       }
+    } else {
+      const builder::BuildResult bres = builder::build_project(places, bopt);
+      if (!bres.ok) {
+        std::lock_guard lock(state_mu);
+        last_error = bres.error;
+        if (status_msg) *status_msg = bres.error;
+        if (!bres.log.empty()) out_line(bres.log);
+        err_line(bres.error);
+        return false;
+      }
+      artifact = bres.artifact;
+      if (detected_bid.empty()) detected_bid = bres.bundle_id;
     }
+
     const bool running = Session(places.root, 1000).runs();
-    std::string detected_bid = bundle_id;
-    if (!install_package(places, target, running, &detected_bid, &error)) {
+    if (!install_package(places, artifact, running, &detected_bid, &error)) {
+      std::lock_guard lock(state_mu);
+      last_error = error;
+      if (status_msg) *status_msg = error;
       err_line(error);
       return false;
     }
@@ -433,31 +519,100 @@ int cmd_run(const Places& places, const std::vector<std::wstring>& args) {
       run_agent_job(places, "terminate\n" + detected_bid + "\n", &reply, &lerr, 3000);
       Sleep(250);
       if (!run_agent_job(places, build_launch_payload(detected_bid, false, launch_args, env_vars), &reply, &lerr)) {
-        err_line("launch failed: " + lerr);
+        std::lock_guard lock(state_mu);
+        last_error = "launch failed: " + lerr;
+        if (status_msg) *status_msg = last_error;
+        err_line(last_error);
         return false;
       }
       while (!reply.empty() && (reply.back() == '\n' || reply.back() == '\r')) reply.pop_back();
+      {
+        std::lock_guard lock(state_mu);
+        active_bundle = detected_bid;
+        last_error.clear();
+        ++reloads;
+      }
+      const std::string msg = "reloaded " + detected_bid + " (pid " + reply + ")";
+      if (status_msg) *status_msg = msg;
       if (want_json) out_line("{\"ok\":true,\"bundle_id\":" + json::quote(detected_bid) + ",\"pid\":" + reply + "}");
-      else out_line("reloaded " + detected_bid + " (pid " + reply + ")");
+      else out_line(msg);
     } else {
-      out_line("installed " + detected_bid);
+      std::lock_guard lock(state_mu);
+      active_bundle = detected_bid;
+      last_error.clear();
+      ++reloads;
+      const std::string msg = "installed " + detected_bid + (running ? "" : " (queued for next start)");
+      if (status_msg) *status_msg = msg;
+      out_line(msg);
     }
     return true;
   };
 
-  const bool first_ok = cycle();
+  std::string first_msg;
+  const bool first_ok = cycle(&first_msg);
   if (!watch) return first_ok ? 0 : 1;
 
-  out_line("watching " + to_utf8(target.wstring()) + " (Ctrl+C to stop)...");
-  FileWatcher watcher(target);
-  for (;;) {
-    Sleep(350);
-    if (watcher.poll_changed()) {
-      Sleep(250);  // debounce multi-file writes
-      watcher.reset();
-      cycle();
+  std::atomic<bool> stop{false};
+  std::thread watch_thread([&] {
+    out_line("watching " + to_utf8(target.wstring()) + " (Ctrl+C to stop)...");
+    FileWatcher watcher(target);
+    while (!stop.load()) {
+      Sleep(350);
+      if (watcher.poll_changed()) {
+        Sleep(250);  // debounce multi-file writes
+        watcher.reset();
+        std::string msg;
+        cycle(&msg);
+      }
     }
+  });
+
+  if (no_preview) {
+    watch_thread.join();
+    return 0;
   }
+
+  preview::Config cfg;
+  cfg.root = places.root;
+  cfg.log_file = places.log;
+  cfg.watch_path = target;
+  cfg.port = preview_port;
+  cfg.bundle_id = active_bundle;
+  cfg.status_json = [&] {
+    const bool running = Session(places.root, 500).runs();
+    std::lock_guard lock(state_mu);
+    return "{\"running\":" + std::string(running ? "true" : "false") +
+           ",\"bundle_id\":" + json::quote(active_bundle) +
+           ",\"watch\":" + json::quote(to_utf8(target.wstring())) +
+           ",\"reloads\":" + std::to_string(reloads) +
+           ",\"last_error\":" + json::quote(last_error) + "}";
+  };
+  cfg.apps_json = [&] {
+    std::string reply, err;
+    if (!run_agent_job(places, "listapps\n", &reply, &err, 4000)) return std::string("{\"apps\":[]}");
+    return apps_to_json(reply);
+  };
+  cfg.on_launch = [&](const std::string& id) {
+    std::string reply, err;
+    const bool ok = run_agent_job(places, build_launch_payload(id, false, launch_args, env_vars), &reply, &err, 10000);
+    return std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"result\":" + json::quote(ok ? reply : err) + "}";
+  };
+  cfg.on_terminate = [&](const std::string& id) {
+    std::string reply, err;
+    const bool ok = run_agent_job(places, "terminate\n" + id + "\n", &reply, &err, 5000);
+    return std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
+  };
+  cfg.on_reload = [&](std::string* msg) { return cycle(msg); };
+
+  const std::string url = "http://127.0.0.1:" + std::to_string(cfg.port);
+  out_line("Density Live Preview running at " + url + " (Ctrl+C to stop)");
+  if (!no_open) ShellExecuteW(nullptr, L"open", to_wide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+
+  std::string perr;
+  const int code = preview::serve(cfg, &stop, &perr);
+  stop.store(true);
+  if (watch_thread.joinable()) watch_thread.join();
+  return code ? err_line(perr) : 0;
 }
 
 int cmd_debug(const Places& places, const std::vector<std::wstring>& args) {
@@ -781,7 +936,9 @@ int run(const Places& places, const std::vector<std::wstring>& args) {
   }
   const std::wstring& cmd = args[0];
   const std::vector<std::wstring> rest(args.begin() + 1, args.end());
+  if (cmd == L"status") return cmd_status(places, rest);
   if (cmd == L"new") return cmd_new(rest);
+  if (cmd == L"build") return cmd_build(places, rest);
   if (cmd == L"install") return cmd_install(places, rest);
   if (cmd == L"run") return cmd_run(places, rest);
   if (cmd == L"launch") return cmd_launch(places, rest);

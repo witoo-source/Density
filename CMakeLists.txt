@@ -114,7 +114,7 @@ target_link_options(ikernel PRIVATE -municode -static -Wl,--disable-high-entropy
 
 add_executable(density src/cli/main.cpp src/cli/png.cpp src/cli/share.cpp src/cli/settings.cpp src/cli/systems.cpp
   src/cli/translation_order.cpp
-  src/devtools/cli.cpp src/devtools/port_forward.cpp src/devtools/preview_server.cpp src/devtools/scaffold.cpp src/devtools/watcher.cpp)
+  src/devtools/builder.cpp src/devtools/cli.cpp src/devtools/port_forward.cpp src/devtools/preview_server.cpp src/devtools/scaffold.cpp src/devtools/watcher.cpp)
 target_include_directories(density PRIVATE src)
 target_compile_definitions(density PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(density PRIVATE -Wall -Wextra)

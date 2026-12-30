@@ -546,7 +546,8 @@ int wmain(int argc, wchar_t** argv) {
   }
   if (words[0] == L"window" && words.size() == 1) return window_command(places, root);
   if (words[0] == L"dev" && (words.size() == 1 || words[1] == L"help" || words[1] == L"--help" || words[1] == L"-h" ||
-                             words[1] == L"auth" || words[1] == L"sign" || words[1] == L"forward" || words[1] == L"new")) {
+                             words[1] == L"auth" || words[1] == L"sign" || words[1] == L"forward" ||
+                             words[1] == L"new" || words[1] == L"build" || words[1] == L"status")) {
     return idw::devtools::cli::run(places, {words.begin() + 1, words.end()});
   }
 

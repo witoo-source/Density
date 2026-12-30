@@ -7,17 +7,25 @@
 ## Comandos principales (`density dev ...`)
 
 ```powershell
-# 0. Crear estructura de proyecto Swift (SwiftUI por defecto, o UIKit)
+# 0. Ver estado del toolchain (swiftc, iPhoneOS.sdk, clang/ld.lld, lldb, instancia iOS)
+density dev status
+
+# 1. Crear estructura de proyecto Swift (SwiftUI por defecto, o UIKit)
 density dev new MyApp
 density dev new MyApp C:\Projects\MyApp --template uikit --bundle-id com.acme.myapp
 
-# 1. Instalación automática (.ipa, .app, .xcarchive) con firma ad-hoc automática
+# 2. Compilar directamente a arm64 iPhoneOS .app
+density dev build MyApp --sdk C:\path\to\iPhoneOS.sdk
+density dev build MyApp --json
+
+# 3. Instalación automática (.ipa, .app, .xcarchive) con firma ad-hoc automática
 density dev install App.app --launch
 density dev install App.xcarchive --json
 
-# 2. Ciclo build -> install -> launch con watcher automático
-density dev run App.app --watch
-density dev run _build\app\Payload\Sample.app --watch --build-cmd "powershell -File tests\app\build.ps1"
+# 4. Auto-compilar, instalar, lanzar y abrir Live Preview Studio automáticamente en --watch
+density dev run MyApp --watch
+density dev run MyApp --watch --port 7070 --no-open
+density dev run MyApp --watch --no-preview
 
 # 3. Control de apps (via density-devagent)
 density dev apps --json

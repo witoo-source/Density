@@ -9,6 +9,7 @@ namespace fs = std::filesystem;
 
 bool ignored_name(const std::wstring& name) {
   return name == L".git" || name == L"node_modules" || name == L"_build" || name == L"_deps" ||
+         name == L"build" || name == L".build" || name == L".swiftpm" || name == L"DerivedData" ||
          name.rfind(L"._", 0) == 0 || name.ends_with(L".part") || name.ends_with(L".tmp");
 }
 
