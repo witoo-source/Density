@@ -4,43 +4,47 @@
 
 > **Créditos y licencias:** Density mantiene la licencia **GPL-3.0-or-later** de iBolo64. El diseño del stub `gdb-remote` y del daemon invitado `density-devagent` sigue los patrones de [x86sim](https://github.com/x86sim/x86sim) (GPL-3.0-or-later) y el flujo de recarga/preview de [simbox](https://github.com/anshpay/simbox) (MIT). No incluye ni redistribuye binarios propietarios de Apple.
 
-## Comandos principales (`ibolo64 dev ...`)
+## Comandos principales (`density dev ...`)
 
 ```powershell
+# 0. Crear estructura de proyecto Swift (SwiftUI por defecto, o UIKit)
+density dev new MyApp
+density dev new MyApp C:\Projects\MyApp --template uikit --bundle-id com.acme.myapp
+
 # 1. Instalación automática (.ipa, .app, .xcarchive) con firma ad-hoc automática
-ibolo64 dev install App.app --launch
-ibolo64 dev install App.xcarchive --json
+density dev install App.app --launch
+density dev install App.xcarchive --json
 
 # 2. Ciclo build -> install -> launch con watcher automático
-ibolo64 dev run App.app --watch
-ibolo64 dev run _build\app\Payload\Sample.app --watch --build-cmd "powershell -File tests\app\build.ps1"
+density dev run App.app --watch
+density dev run _build\app\Payload\Sample.app --watch --build-cmd "powershell -File tests\app\build.ps1"
 
 # 3. Control de apps (via density-devagent)
-ibolo64 dev apps --json
-ibolo64 dev launch org.example.idroid.sample --terminate
-ibolo64 dev terminate org.example.idroid.sample
-ibolo64 dev openurl "https://example.com"
-ibolo64 dev uninstall org.example.idroid.sample
+density dev apps --json
+density dev launch org.example.idroid.sample --terminate
+density dev terminate org.example.idroid.sample
+density dev openurl "https://example.com"
+density dev uninstall org.example.idroid.sample
 
 # 4. Debug interactivo con LLVM LLDB / lldb-dap (stub gdb-remote en 127.0.0.1)
-ibolo64 dev debug org.example.idroid.sample --launch --symbols App.dSYM
-ibolo64 dev debug 1234 --no-lldb --json
-ibolo64 dev debug org.example.idroid.sample --dap
+density dev debug org.example.idroid.sample --launch --symbols App.dSYM
+density dev debug 1234 --no-lldb --json
+density dev debug org.example.idroid.sample --dap
 
 # 5. Logs y crash reports estructurados (JSON en <instancia>\crashes\)
-ibolo64 dev logs --tail 100 --follow
-ibolo64 dev crashes --latest
+density dev logs --tail 100 --follow
+density dev crashes --latest
 
 # 6. Live Preview Studio (http://127.0.0.1:7070)
-ibolo64 dev preview App.app --port 7070
-ibolo64 dev preview _build\app\Payload\Sample.app --build-cmd "powershell -File tests\app\build.ps1"
+density dev preview App.app --port 7070
+density dev preview _build\app\Payload\Sample.app --build-cmd "powershell -File tests\app\build.ps1"
 
 # 7. Port forwarding TCP loopback (para Metro / Flutter VM Service)
-ibolo64 dev forward 8081:8081
+density dev forward 8081:8081
 
 # 8. Firma / iCloud
-ibolo64 dev sign App.ipa
-ibolo64 dev auth
+density dev sign App.ipa
+density dev auth
 ```
 
 ## ¿Hace falta iCloud / cuenta gratuita de Apple?
@@ -61,4 +65,5 @@ ibolo64 dev auth
 | `src/devtools/preview_server.h/.cpp` | Servidor HTTP local Live Preview (viewport interactivo PNG, logs, apps, crashes y botón Rebuild & Reload) |
 | `src/devtools/watcher.h/.cpp` | Watcher de archivos con debounce para `--watch` y Live Preview |
 | `src/devtools/port_forward.h/.cpp` | Relay TCP loopback (`127.0.0.1`) |
-| `src/devtools/cli.h/.cpp` | Subcomandos `ibolo64 dev ...` con salida `--json` |
+| `src/devtools/scaffold.h/.cpp` | Generador de proyectos Swift (`swiftui` / `uikit`) para `density dev new` |
+| `src/devtools/cli.h/.cpp` | Subcomandos `density dev ...` con salida `--json` |

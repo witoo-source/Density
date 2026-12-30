@@ -87,7 +87,7 @@ end;
 function InUse: Boolean;
 begin
   Result := Busy(ExpandConstant('{app}\bin\ikernel.exe')) or Busy(ExpandConstant('{app}\iBolo64.exe')) or
-    Busy(ExpandConstant('{app}\bin\ibolo64.exe'));
+    Busy(ExpandConstant('{app}\bin\density.exe'));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

@@ -5,11 +5,11 @@ param([Parameter(Mandatory)][string]$Build)
 $ErrorActionPreference = 'Stop'
 $base = Join-Path $Build 'systems-test'
 if (Test-Path $base) { Remove-Item -Recurse -Force $base }
-$program = "$base\_build\test\ibolo64.exe"
+$program = "$base\_build\test\density.exe"
 $env:IBOLO64_HOME = "$base\home"
 $instances = "$base\home\instances"
 New-Item -ItemType Directory (Split-Path $program), "$instances\something else" | Out-Null
-Copy-Item "$Build\ibolo64.exe" $program
+Copy-Item "$Build\density.exe" $program
 $script:bad = 0
 function Test-Command([string]$Name, [int]$Code, [string]$Pattern, [string[]]$Words) {
   $script:ErrorActionPreference = 'Continue'

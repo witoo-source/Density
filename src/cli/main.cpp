@@ -38,7 +38,7 @@ using idw::to_utf8;
 using idw::to_wide;
 
 constexpr char kUsage[] =
-    "usage: ibolo64 [--system NAME | --root DIRECTORY] COMMAND...\n"
+    "usage: density [--system NAME | --root DIRECTORY] COMMAND...\n"
     "\n"
     "  systems                   the systems of this computer; * is the one that commands are for\n"
     "  import FILE.ipsw [NAME]   make a system out of a firmware file; the others stay as they are.\n"
@@ -48,7 +48,7 @@ constexpr char kUsage[] =
     "    folder PLACE            another folder from now on, or \"default\"; the systems stay where they are\n"
     "    folder PLACE move       the same, and the systems go along: within one drive, and none may run\n"
     "  window                    show the window that does these things\n"
-    "  dev COMMAND...            Density DevTools: install (.app/.xcarchive/.ipa), run --watch,\n"
+    "  dev COMMAND...            Density DevTools: new, install (.app/.xcarchive/.ipa), run --watch,\n"
     "                            launch, terminate, apps, openurl, debug (LLDB/DAP), logs, crashes, preview, forward\n"
     "\n"
     "  start                     start iOS; the home screen follows after about a minute, the first time after several\n"
@@ -108,7 +108,7 @@ void write(DWORD where, const std::string& text) {
 }
 void say(const std::string& text) { write(STD_OUTPUT_HANDLE, text + "\n"); }
 int fail(const std::string& text, int code = 1) {
-  write(STD_ERROR_HANDLE, "ibolo64: " + text + "\n");
+  write(STD_ERROR_HANDLE, "density: " + text + "\n");
   return code;
 }
 
@@ -123,7 +123,7 @@ int list_systems(const Places& places) {
            (!s.complete ? "incomplete" : idw::systems::runs(s) ? "runs" : "off") + "\t" + to_utf8(s.directory) + "\n";
   }
   write(STD_OUTPUT_HANDLE, out);
-  return out.empty() ? fail("there is no system yet: ibolo64 import FILE.ipsw") : 0;
+  return out.empty() ? fail("there is no system yet: density import FILE.ipsw") : 0;
 }
 int import_command(const Places& places, const std::vector<std::wstring>& words) {
   std::wstring name = words.size() == 3 ? words[2] : L"";
@@ -245,7 +245,7 @@ int setting_command(const Places& places, const std::vector<std::wstring>& words
   if (language) {
     const auto& all = settings::languages();
     if (std::none_of(all.begin(), all.end(), [&](const auto& l) { return value == l.code; }))
-      return fail("no such language: " + value + " (ibolo64 language lists them)", 2);
+      return fail("no such language: " + value + " (density language lists them)", 2);
     if (!settings::set_language(places.root, value)) return fail("cannot save the language");
   } else {
     const std::string serial = value == "random" ? settings::random_serial() : value == "default" ? "" : value;
@@ -316,7 +316,7 @@ int install_command(const Places& places, bool running, const std::vector<std::w
 int start_command(const Places& places) {
   const fs::path ikernel = places.bin / L"ikernel.exe", &log = places.log;
   std::error_code error;
-  if (!fs::is_directory(places.root, error)) return fail("missing: " + to_utf8(places.root) + " (see ibolo64 import)");
+  if (!fs::is_directory(places.root, error)) return fail("missing: " + to_utf8(places.root) + " (see density import)");
   prepare(places);
   fs::create_directories(log.parent_path(), error);
   SECURITY_ATTRIBUTES inherited{sizeof inherited, nullptr, TRUE};
@@ -546,7 +546,7 @@ int wmain(int argc, wchar_t** argv) {
   }
   if (words[0] == L"window" && words.size() == 1) return window_command(places, root);
   if (words[0] == L"dev" && (words.size() == 1 || words[1] == L"help" || words[1] == L"--help" || words[1] == L"-h" ||
-                             words[1] == L"auth" || words[1] == L"sign" || words[1] == L"forward")) {
+                             words[1] == L"auth" || words[1] == L"sign" || words[1] == L"forward" || words[1] == L"new")) {
     return idw::devtools::cli::run(places, {words.begin() + 1, words.end()});
   }
 
@@ -554,7 +554,7 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring name = system.empty() ? idw::systems::current(places.home) : system;
     const auto systems = idw::systems::all(places.home);
     const auto found = std::find_if(systems.begin(), systems.end(), [&](const auto& s) { return !_wcsicmp(s.name.c_str(), name.c_str()); });
-    if (systems.empty()) return fail("there is no system yet: ibolo64 import FILE.ipsw");
+    if (systems.empty()) return fail("there is no system yet: density import FILE.ipsw");
     if (found == systems.end()) return fail("no such system: " + to_utf8(name));
     if (!found->complete) return fail(to_utf8(name) + " is not complete");
     root = found->root();
@@ -634,7 +634,7 @@ int wmain(int argc, wchar_t** argv) {
   } else {
     std::string wrong;
     actions = parse(words, &wrong);
-    if (actions.empty()) return fail(wrong + "\nibolo64 help lists the commands", 2);
+    if (actions.empty()) return fail(wrong + "\ndensity help lists the commands", 2);
   }
 
   if (restarts) {

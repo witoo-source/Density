@@ -112,14 +112,14 @@ target_link_libraries(ikernel PRIVATE dynarmic avrt bcrypt gdi32 imm32 iphlpapi 
 target_link_options(ikernel PRIVATE -municode -static -Wl,--disable-high-entropy-va -Wl,--disable-dynamicbase
   -Wl,--image-base=0x7ff600000000 -Wl,--no-insert-timestamp)
 
-add_executable(ibolo64 src/cli/main.cpp src/cli/png.cpp src/cli/share.cpp src/cli/settings.cpp src/cli/systems.cpp
+add_executable(density src/cli/main.cpp src/cli/png.cpp src/cli/share.cpp src/cli/settings.cpp src/cli/systems.cpp
   src/cli/translation_order.cpp
-  src/devtools/cli.cpp src/devtools/port_forward.cpp src/devtools/preview_server.cpp src/devtools/watcher.cpp)
-target_include_directories(ibolo64 PRIVATE src)
-target_compile_definitions(ibolo64 PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
-target_compile_options(ibolo64 PRIVATE -Wall -Wextra)
-target_link_libraries(ibolo64 PRIVATE ole32 shell32 user32 uuid windowscodecs ws2_32)
-target_link_options(ibolo64 PRIVATE -municode -static)
+  src/devtools/cli.cpp src/devtools/port_forward.cpp src/devtools/preview_server.cpp src/devtools/scaffold.cpp src/devtools/watcher.cpp)
+target_include_directories(density PRIVATE src)
+target_compile_definitions(density PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+target_compile_options(density PRIVATE -Wall -Wextra)
+target_link_libraries(density PRIVATE ole32 shell32 user32 uuid windowscodecs ws2_32)
+target_link_options(density PRIVATE -municode -static)
 
 # The control window. The command line does the work, so the two stay together.
 add_library(window_resources OBJECT src/gui/ibolo64w.rc)
@@ -132,14 +132,14 @@ target_compile_definitions(ibolo64w PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN
 target_compile_options(ibolo64w PRIVATE -Wall -Wextra)
 target_link_libraries(ibolo64w PRIVATE comctl32 dwmapi gdi32 gdiplus ntdll ole32 shell32 user32 uuid)
 target_link_options(ibolo64w PRIVATE -municode -static)
-add_dependencies(ibolo64w ibolo64)
+add_dependencies(ibolo64w density)
 
 # The icon of the other programs; apart, as their compiler options are not for the resource compiler.
 add_library(icon OBJECT src/ibolo64.rc)
 target_include_directories(icon PRIVATE src)
 set_source_files_properties(src/ibolo64.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/src/ibolo64.ico")
 target_sources(ikernel PRIVATE $<TARGET_OBJECTS:icon>)
-target_sources(ibolo64 PRIVATE $<TARGET_OBJECTS:icon>)
+target_sources(density PRIVATE $<TARGET_OBJECTS:icon>)
 
 # The graphics device's host, a library of its own: built where scripts/build-graphics.ps1 has made
 # reims-vgpu.

@@ -10,7 +10,7 @@ New-Item -ItemType Directory (Join-Path $root 'dev') | Out-Null
 $script:bad = 0
 function Test-Command([string]$Name, [int]$Code, [string]$Pattern, [string[]]$Words) {
   $script:ErrorActionPreference = 'Continue'
-  $text = (& "$Build\ibolo64.exe" --root $root @Words 2>&1 | ForEach-Object { "$_" }) -join "`n"
+  $text = (& "$Build\density.exe" --root $root @Words 2>&1 | ForEach-Object { "$_" }) -join "`n"
   $script:ErrorActionPreference = 'Stop'
   if ($LASTEXITCODE -ne $Code -or $text -notmatch $Pattern) { ++$script:bad; "FAILED ${Name}: code $LASTEXITCODE, $text" } else { "ok $Name" }
 }
@@ -20,7 +20,7 @@ $session = Start-Process "$Build\ikernel.exe" "--no-window --root `"$root`" `"$B
 try {
   $ErrorActionPreference = 'Continue'
   for ($i = 0; $i -lt 50; ++$i) {
-    & "$Build\ibolo64.exe" --root $root status 2>&1 | Out-Null
+    & "$Build\density.exe" --root $root status 2>&1 | Out-Null
     if (-not $LASTEXITCODE) { break }
     Start-Sleep -Milliseconds 100
   }

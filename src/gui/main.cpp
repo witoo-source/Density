@@ -216,7 +216,7 @@ struct Result {
 DWORD command(const std::vector<std::wstring>& words, std::string* said, const std::function<void(HANDLE)>& started = {},
               const std::function<void(const std::string&)>& heard = {}) {
   const idw::Places places = here();
-  const fs::path program = places.bin / L"ibolo64.exe";
+  const fs::path program = places.bin / L"density.exe";
   std::wstring line = idw::quoted(program) + L" --root " + idw::quoted(places.root);
   for (const std::wstring& w : words) line += L" " + idw::quoted(w);
   SECURITY_ATTRIBUTES inherited{sizeof inherited, nullptr, TRUE};
@@ -257,7 +257,7 @@ std::wstring explain(const std::string& said) {
   const size_t begin = said.find_last_of('\n', end);
   std::string last = said.substr(begin == std::string::npos ? 0 : begin + 1);
   last.resize(last.find_last_not_of("\r\n ") + 1);
-  constexpr char kSelf[] = "ibolo64: ";
+  constexpr char kSelf[] = "density: ";
   if (!last.compare(0, sizeof kSelf - 1, kSelf)) last.erase(0, sizeof kSelf - 1);
   return fill(t::kFailure, {idw::to_wide(last)});
 }

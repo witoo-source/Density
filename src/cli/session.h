@@ -56,7 +56,7 @@ struct Places {
     name.resize(GetModuleFileNameW(nullptr, name.data(), static_cast<DWORD>(name.size())));
     bin = fs::path(name).parent_path();
     std::error_code error;
-    if (fs::exists(bin / L"bin" / L"ibolo64.exe", error)) bin /= L"bin";
+    if (fs::exists(bin / L"bin" / L"density.exe", error) || fs::exists(bin / L"bin" / L"ibolo64.exe", error)) bin /= L"bin";
     home = variable(L"IBOLO64_HOME");  // for tests
     if (home.empty()) home = fs::path(variable(L"USERPROFILE")) / L"iBolo64";
   }

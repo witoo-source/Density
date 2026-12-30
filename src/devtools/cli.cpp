@@ -20,6 +20,7 @@
 #include "devtools/json.h"
 #include "devtools/port_forward.h"
 #include "devtools/preview_server.h"
+#include "devtools/scaffold.h"
 #include "devtools/watcher.h"
 
 namespace idw::devtools::cli {
@@ -30,8 +31,10 @@ namespace fs = std::filesystem;
 constexpr char kDevUsage[] =
     "Density DevTools CLI\n"
     "\n"
-    "usage: ibolo64 [--system NAME | --root DIRECTORY] dev COMMAND...\n"
+    "usage: density [--system NAME | --root DIRECTORY] dev COMMAND...\n"
     "\n"
+    "  new NAME [DIR] [--bundle-id ID]               create a Swift iOS app project structure\n"
+    "                 [--template swiftui|uikit] [--ios VER] [--force] [--json]\n"
     "  install APP [--launch] [--json]               install .ipa, .app, or .xcarchive (ad-hoc signed)\n"
     "  run PATH [--watch] [--build-cmd CMD]          build (optional), install, and launch; --watch reloads on save\n"
     "           [--bundle-id ID] [--args ...] [--env K=V] [--json]\n"
@@ -735,6 +738,42 @@ int cmd_forward(const std::vector<std::wstring>& args) {
 
 }  // namespace
 
+int cmd_new(const std::vector<std::wstring>& args) {
+  if (args.empty()) return err_line("new requires an app name (e.g. density dev new MyApp)", 2);
+  scaffold::Options opt;
+  opt.name = to_utf8(args[0]);
+  const bool want_json = has_flag(args, L"--json");
+  opt.force = has_flag(args, L"--force");
+  for (size_t i = 1; i < args.size(); ++i) {
+    if (args[i] == L"--bundle-id" && i + 1 < args.size()) opt.bundle_id = to_utf8(args[++i]);
+    else if (args[i] == L"--template" && i + 1 < args.size()) opt.tmpl = to_utf8(args[++i]);
+    else if (args[i] == L"--ios" && i + 1 < args.size()) opt.min_ios = to_utf8(args[++i]);
+    else if (args[i] == L"--json" || args[i] == L"--force") continue;
+    else if (args[i][0] != L'-' && opt.dir.empty()) opt.dir = args[i];
+  }
+  const scaffold::Result res = scaffold::create_app(opt);
+  if (!res.ok) {
+    if (want_json) out_line("{\"ok\":false,\"error\":" + json::quote(res.error) + "}");
+    return err_line(res.error);
+  }
+  if (want_json) {
+    std::string files = "[";
+    for (size_t i = 0; i < res.files.size(); ++i) {
+      if (i) files += ",";
+      files += json::quote(res.files[i]);
+    }
+    files += "]";
+    out_line("{\"ok\":true,\"name\":" + json::quote(opt.name) +
+             ",\"template\":" + json::quote(opt.tmpl) +
+             ",\"dir\":" + json::quote(to_utf8(res.dir.wstring())) +
+             ",\"files\":" + files + "}");
+  } else {
+    out_line("created " + opt.tmpl + " app " + opt.name + " in " + to_utf8(res.dir.wstring()));
+    for (const auto& f : res.files) out_line("  " + f);
+  }
+  return 0;
+}
+
 int run(const Places& places, const std::vector<std::wstring>& args) {
   if (args.empty() || args[0] == L"help" || args[0] == L"--help" || args[0] == L"-h") {
     out_line(kDevUsage);
@@ -742,6 +781,7 @@ int run(const Places& places, const std::vector<std::wstring>& args) {
   }
   const std::wstring& cmd = args[0];
   const std::vector<std::wstring> rest(args.begin() + 1, args.end());
+  if (cmd == L"new") return cmd_new(rest);
   if (cmd == L"install") return cmd_install(places, rest);
   if (cmd == L"run") return cmd_run(places, rest);
   if (cmd == L"launch") return cmd_launch(places, rest);
@@ -755,7 +795,7 @@ int run(const Places& places, const std::vector<std::wstring>& args) {
   if (cmd == L"preview") return cmd_preview(places, rest);
   if (cmd == L"forward") return cmd_forward(rest);
   if (cmd == L"sign") {
-    out_line("Density signs apps ad-hoc automatically during `ibolo64 dev install` using fwprep (team SIDELOADED).\n"
+    out_line("Density signs apps ad-hoc automatically during `density dev install` using fwprep (team SIDELOADED).\n"
              "No Apple ID or iCloud account is needed to install, preview, or debug inside Density.");
     return 0;
   }
@@ -765,7 +805,7 @@ int run(const Places& places, const std::vector<std::wstring>& args) {
              "GrandSlam/Anisette signing (via xtool auth) is only needed for deploying to a physical USB iPhone.");
     return 0;
   }
-  return err_line("unknown dev command: " + to_utf8(cmd) + " (run `ibolo64 dev help`)", 2);
+  return err_line("unknown dev command: " + to_utf8(cmd) + " (run `density dev help`)", 2);
 }
 
 }  // namespace idw::devtools::cli
