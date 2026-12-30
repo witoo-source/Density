@@ -107,28 +107,22 @@ fs::path find_devagent_binary(const Places& places) {
 
 bool ensure_devagent_installed(const Places& places) {
   const fs::path src = find_devagent_binary(places);
-  if (src.empty()) return false;
+  const fs::path tool = places.part(L"fwprep.exe");
   std::error_code ec;
-  const fs::path dst = places.root / L"usr/libexec" / kDevAgent;
-  const fs::path plist_dir = places.root / L"private/var/idroid/LaunchDaemons";
-  const fs::path plist_path = plist_dir / L"io.density.devagent.plist";
-  fs::create_directories(dst.parent_path(), ec);
-  fs::create_directories(plist_dir, ec);
-  fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
-  constexpr char kPlist[] =
-      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-      "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-      "<plist version=\"1.0\"><dict>\n"
-      "<key>Label</key><string>io.density.devagent</string>\n"
-      "<key>ProgramArguments</key><array><string>/usr/libexec/density-devagent</string></array>\n"
-      "<key>UserName</key><string>mobile</string>\n"
-      "<key>RunAtLoad</key><true/>\n"
-      "<key>KeepAlive</key><true/>\n"
-      "<key>ProcessType</key><string>Interactive</string>\n"
-      "</dict></plist>\n";
-  std::ofstream out(plist_path, std::ios::binary | std::ios::trunc);
-  if (out) out.write(kPlist, sizeof(kPlist) - 1);
-  return true;
+  if (src.empty() || !fs::exists(tool, ec)) return false;
+  std::wstring cmd = quoted(tool) + L" install-devagent -root " + quoted(places.root) + L" -service " + quoted(src);
+  STARTUPINFOW si{};
+  si.cb = sizeof si;
+  PROCESS_INFORMATION pi{};
+  if (!CreateProcessW(tool.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    return false;
+  }
+  WaitForSingleObject(pi.hProcess, INFINITE);
+  DWORD code = 1;
+  GetExitCodeProcess(pi.hProcess, &code);
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return code == 0;
 }
 
 bool run_agent_job(const Places& places, const std::string& payload, std::string* reply, std::string* error,

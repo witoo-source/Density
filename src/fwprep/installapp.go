@@ -5,6 +5,8 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/blacktop/go-plist"
@@ -26,22 +29,100 @@ import (
 // What takes long is done here, by a native program: unpacking, checking and signing.
 
 const (
-	maxLinkText = 4096
-	installer   = "usr/libexec/idroid-installd"
-	registrar   = "usr/libexec/ibolo64-register.dylib"
-	inbox       = "private/var/mobile/Media/iDroidInbox"
-	installJobs = "private/var/idroid/install-jobs" // for these the installer writes what became of them to .results
+	maxLinkText   = 4096
+	installer     = "usr/libexec/idroid-installd"
+	devAgent      = "usr/libexec/density-devagent"
+	devAgentKey   = "/System/Library/LaunchDaemons/io.density.devagent.plist"
+	devAgentLabel = "io.density.devagent"
+	registrar     = "usr/libexec/ibolo64-register.dylib"
+	inbox         = "private/var/mobile/Media/iDroidInbox"
+	installJobs   = "private/var/idroid/install-jobs" // for these the installer writes what became of them to .results
 )
 
 func init() {
-	if len(os.Args) < 2 || os.Args[1] != "install-app" {
+	if len(os.Args) < 2 {
 		return
 	}
-	if err := installAppCmd(os.Args[2:]); err != nil {
-		fmt.Fprintln(os.Stderr, "install-app:", err)
-		os.Exit(1)
+	switch os.Args[1] {
+	case "install-app":
+		if err := installAppCmd(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "install-app:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	case "install-devagent":
+		if err := installDevAgentCmd(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "install-devagent:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
-	os.Exit(0)
+}
+
+func installDevAgentCmd(args []string) error {
+	flags := flag.NewFlagSet("install-devagent", flag.ExitOnError)
+	root := flags.String("root", "", "the system's root directory")
+	service := flags.String("service", "", "Density's devagent binary")
+	flags.Parse(args)
+	if *root == "" || *service == "" || flags.NArg() != 0 {
+		return errors.New("usage: fwprep install-devagent -root DIR -service FILE")
+	}
+	if _, err := os.Stat(filepath.Join(*root, "System/Library/xpc/launchd.plist")); err != nil {
+		return fmt.Errorf("%s is not a prepared system: %w", *root, err)
+	}
+	if err := putProgram(*service, filepath.Join(*root, devAgent), devAgentLabel, func(p *program) (map[string]any, error) {
+		values := p.entitlements()
+		if values == nil {
+			values = map[string]any{}
+		}
+		values["platform-application"] = true
+		values["com.apple.frontboard.launchapplications"] = true
+		values["com.apple.springboard.opensensitiveurl"] = true
+		return values, nil
+	}); err != nil {
+		return err
+	}
+	cachePath := filepath.Join(*root, "System/Library/xpc/launchd.plist")
+	raw, err := os.ReadFile(cachePath)
+	if err != nil {
+		return fmt.Errorf("read launchd.plist: %w", err)
+	}
+	var doc map[string]any
+	if _, err := plist.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("unmarshal launchd.plist: %w", err)
+	}
+	lds, ok := doc["LaunchDaemons"].(map[string]any)
+	if !ok {
+		return errors.New("launchd.plist has no LaunchDaemons dictionary")
+	}
+	want := map[string]any{
+		"Label":            devAgentLabel,
+		"ProgramArguments": []any{"/" + devAgent},
+		"UserName":         "root",
+		"RunAtLoad":        true,
+		"KeepAlive":        true,
+		"ProcessType":      "Background",
+	}
+	if reflect.DeepEqual(lds[devAgentKey], want) {
+		return nil
+	}
+	backupPath := cachePath + ".pre-density"
+	if _, err := os.Stat(backupPath); os.IsNotExist(err) {
+		if err := writeFileAtomicMode(backupPath, raw, 0o644); err != nil {
+			return fmt.Errorf("backup launchd.plist: %w", err)
+		}
+	}
+	lds[devAgentKey] = want
+	out, err := plist.Marshal(doc, plist.BinaryFormat)
+	if err != nil {
+		return fmt.Errorf("marshal launchd.plist: %w", err)
+	}
+	if err := writeFileAtomicMode(cachePath, out, 0o644); err != nil {
+		return fmt.Errorf("write launchd.plist: %w", err)
+	}
+	sum := sha256.Sum256(out)
+	sumPath := filepath.Join(filepath.Dir(cachePath), ".launchd.sha256")
+	return writeFileAtomicMode(sumPath, []byte(hex.EncodeToString(sum[:])+"\n"), 0o644)
 }
 
 func installAppCmd(args []string) error {
